@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
@@ -238,7 +238,7 @@ var linkerSettings: [LinkerSetting] = []
 let package = Package(
 	name: "libgit2",
 	// SwiftPy's, for SwiftPyGit.
-	platforms: [.iOS(.v26), .macOS(.v26), .visionOS(.v26)],
+	platforms: [.iOS(.v27), .macOS(.v27), .visionOS(.v27)],
 	products: [
 		.library(name: "libgit2", targets: ["libgit2"]),
 		// `pygit2` for SwiftPy, with pygit2's API.
