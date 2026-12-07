@@ -236,6 +236,21 @@ struct PyGit2Tests {
         #expect(result == "(\"reference 'refs/heads/main' not found\", ['AlreadyExistsError', 'InvalidSpecError', 'GitError'], 'Commit', True, True, True, True, ['main'], ['main', 'old'], ['refs/tags/v1'])")
     }
 
+    /// Hidden by a global identity, as on a Mac with git set up.
+    @Test func aMissingIdentitySaysHowToSetIt() async {
+        let result = await run("""
+        repo = pygit2.init_repository(os.path.join(root, "work"))
+        try:
+            _result = repo.config["user.name"] and "global identity"
+        except KeyError:
+            try:
+                repo.default_signature
+            except KeyError as error:
+                _result = error.args[0]
+        """)
+        #expect(result == "'global identity'" || result == #""user.name and user.email aren't set: set them with repo.config['user.name'] = 'Your Name' and repo.config['user.email'] = 'you@example.com'""#)
+    }
+
     /// pygit2's own recipes, as its documentation writes them.
     @Test func pygit2RecipesRunUnchanged() async {
         let result = await run(twoCommits + "\n" + """

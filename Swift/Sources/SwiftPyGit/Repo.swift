@@ -554,7 +554,10 @@ final class Repo {
     /// The signature from user.name and user.email, as [name, email, time, offset].
     func defaultSignature() throws(PythonError) -> String {
         var signature: UnsafeMutablePointer<git_signature>?
-        try check(git_signature_default(&signature, pointer), notFound: "user.name and user.email aren't set")
+        try check(
+            git_signature_default(&signature, pointer),
+            notFound: "user.name and user.email aren't set: set them with repo.config['user.name'] = 'Your Name' and repo.config['user.email'] = 'you@example.com'"
+        )
         defer { git_signature_free(signature) }
         return json(signatureRecord(signature))
     }

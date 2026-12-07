@@ -16,7 +16,7 @@ import _github
 import keychain
 from _github import account, sign_out
 
-__all__ = ["account", "create_repository", "credentials", "organizations", "sign_out", "token"]
+__all__ = ["account", "create_repository", "credentials", "organizations", "sign_out", "signature", "token"]
 
 # Bound only where signing in is offered.
 if hasattr(_github, "sign_in"):
@@ -44,6 +44,26 @@ def organizations() -> list[str]:
     approves PyPrompt; signing in again may be needed to list any.
     """
     return _github.organizations()
+
+
+def signature() -> "pygit2.Signature | None":
+    """The signed-in account as a commit's author: its name, else its login,
+    and its no-reply email, so GitHub shows the commit as the account's.
+    None when signed out.
+
+    ```python
+    import github, pygit2
+
+    repo = pygit2.Repository(".")
+    me = github.signature() or repo.default_signature
+    ```
+    """
+    identity = _github.signature()
+    if identity is None:
+        return None
+    import pygit2
+
+    return pygit2.Signature(*identity)
 
 
 def token() -> keychain.Secret:

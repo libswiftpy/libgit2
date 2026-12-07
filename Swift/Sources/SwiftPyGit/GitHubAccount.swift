@@ -28,6 +28,8 @@ public final class GitHubAccount {
 
     static let tokenName = "GITHUB_TOKEN"
     private static let loginKey = "GitHubLogin"
+    private static let idKey = "GitHubID"
+    private static let nameKey = "GitHubName"
 
     var session = URLSession.shared
 
@@ -46,6 +48,14 @@ public final class GitHubAccount {
         return UserDefaults.standard.string(forKey: Self.loginKey)
     }
 
+    /// The account's name, else its login, and its no-reply email, which GitHub
+    /// links to the account; nil signed out or before its id is known.
+    var signature: (name: String, email: String)? {
+        guard let login, let id = UserDefaults.standard.object(forKey: Self.idKey) as? Int else { return nil }
+        let name = UserDefaults.standard.string(forKey: Self.nameKey) ?? login
+        return (name, "\(id)+\(login)@users.noreply.github.com")
+    }
+
     /// Signs in in the browser sheet and saves the token; returns the login.
     public func signIn() async throws -> String {
         guard let clientID, !clientID.isEmpty, let clientSecret, !clientSecret.isEmpty else {
@@ -59,10 +69,24 @@ public final class GitHubAccount {
             code: code, attempt: attempt, clientID: clientID, clientSecret: clientSecret,
             redirect: Self.redirect, session: session
         )
-        let login = try await GitHubAuthorization.login(token: token, session: session)
+        let user = try await GitHubAuthorization.user(token: token, session: session)
         try Keychain.set(token, for: Self.tokenName)
-        UserDefaults.standard.set(login, forKey: Self.loginKey)
-        return login
+        save(user)
+        return user.login
+    }
+
+    /// For an account signed in before its id and name were saved.
+    func fetchUserIfMissing() async {
+        guard login != nil, UserDefaults.standard.object(forKey: Self.idKey) == nil,
+              let token = Secret(name: Self.tokenName).value,
+              let user = try? await GitHubAuthorization.user(token: token, session: session) else { return }
+        save(user)
+    }
+
+    private func save(_ user: GitHubAuthorization.User) {
+        UserDefaults.standard.set(user.login, forKey: Self.loginKey)
+        UserDefaults.standard.set(user.id, forKey: Self.idKey)
+        UserDefaults.standard.set(user.name, forKey: Self.nameKey)
     }
 
     /// Creates an empty repository on the signed-in account, or in `owner`, an
@@ -80,7 +104,9 @@ public final class GitHubAccount {
 
     public func signOut() throws(PythonError) {
         try Keychain.delete(Self.tokenName)
-        UserDefaults.standard.removeObject(forKey: Self.loginKey)
+        for key in [Self.loginKey, Self.idKey, Self.nameKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 }
 

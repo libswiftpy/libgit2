@@ -63,6 +63,9 @@ public enum SwiftPyGit {
     }
 
     private static func bindGitHub(signsIn: Bool) {
+        if signsIn {
+            Task { await GitHubAccount.shared.fetchUserIfMissing() }
+        }
         PyBind.module("_github", docs: "GitHub sign-in for the github module; use github instead.") { module in
             if signsIn {
                 module.def(
@@ -100,6 +103,11 @@ public enum SwiftPyGit {
             module.def("account() -> str | None", docstring: "The signed-in GitHub login, or None when signed out.") { argc, argv in
                 PyBind.function(argc, argv) {
                     GitHubAccount.shared.login
+                }
+            }
+            module.def("signature() -> list[str] | None", docstring: "The signed-in account's name and no-reply email, or None.") { argc, argv in
+                PyBind.function(argc, argv) {
+                    GitHubAccount.shared.signature.map { [$0.name, $0.email] }
                 }
             }
         }

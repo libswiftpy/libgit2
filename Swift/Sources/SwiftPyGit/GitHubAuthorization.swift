@@ -98,12 +98,15 @@ enum GitHubAuthorization {
         throw GitHubSignInError.oauth(code: reply.error ?? "invalid_response", description: reply.errorDescription ?? "")
     }
 
-    private struct User: Decodable {
+    struct User: Decodable {
         let login: String
+        let id: Int
+        // Null when the account set none.
+        let name: String?
     }
 
-    /// The token's account name.
-    static func login(token: String, session: URLSession) async throws -> String {
+    /// The token's account.
+    static func user(token: String, session: URLSession) async throws -> User {
         var request = URLRequest(url: userURL)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -111,7 +114,7 @@ enum GitHubAuthorization {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GitHubSignInError.oauth(code: "user_unavailable", description: "")
         }
-        return try JSONDecoder().decode(User.self, from: data).login
+        return try JSONDecoder().decode(User.self, from: data)
     }
 }
 

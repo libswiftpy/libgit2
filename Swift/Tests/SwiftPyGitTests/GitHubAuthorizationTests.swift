@@ -115,10 +115,13 @@ struct GitHubAuthorizationTests {
         }
     }
 
-    @Test func readsTheLogin() async throws {
-        MockGitHub.replies["/user"] = (200, #"{"login":"octocat","id":1}"#)
-        let login = try await GitHubAuthorization.login(token: "gho_token", session: MockGitHub.session)
-        #expect(login == "octocat")
+    @Test func readsTheAccount() async throws {
+        MockGitHub.replies["/user"] = (200, #"{"login":"octocat","id":583231,"name":"The Octocat"}"#)
+        let user = try await GitHubAuthorization.user(token: "gho_token", session: MockGitHub.session)
+        #expect(user.login == "octocat" && user.id == 583231 && user.name == "The Octocat")
+
+        MockGitHub.replies["/user"] = (200, #"{"login":"octocat","id":583231,"name":null}"#)
+        #expect(try await GitHubAuthorization.user(token: "gho_token", session: MockGitHub.session).name == nil)
     }
 
     @Test func createsARepository() async throws {
