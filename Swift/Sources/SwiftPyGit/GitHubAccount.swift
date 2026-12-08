@@ -5,6 +5,7 @@
 
 import AuthenticationServices
 import Foundation
+import os
 import SwiftPy
 #if canImport(UIKit)
 import UIKit
@@ -128,20 +129,22 @@ private final class SignInSheet: NSObject, ASWebAuthenticationPresentationContex
         let presenter = SignInSheet(anchor: anchor)
         defer { withExtendedLifetime(presenter) {} }
         return try await withCheckedThrowingContinuation { continuation in
+            let once = ResumeOnce(continuation)
             // Called on AuthenticationServices' own queue, not main.
             let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) { @Sendable callback, error in
                 if let callback {
-                    continuation.resume(returning: callback)
+                    once.resume(with: .success(callback))
                 } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
-                    continuation.resume(throwing: GitHubSignInError.cancelled)
+                    once.resume(with: .failure(GitHubSignInError.cancelled))
                 } else {
-                    continuation.resume(throwing: error ?? GitHubSignInError.cancelled)
+                    once.resume(with: .failure(error ?? GitHubSignInError.cancelled))
                 }
             }
             session.presentationContextProvider = presenter
             presenter.session = session
+            // A session that can't start may call its handler too.
             if !session.start() {
-                continuation.resume(throwing: GitHubSignInError.cancelled)
+                once.resume(with: .failure(GitHubSignInError.cancelled))
             }
         }
     }
@@ -159,5 +162,22 @@ private final class SignInSheet: NSObject, ASWebAuthenticationPresentationContex
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         anchor
+    }
+}
+
+/// Resumes its continuation the first time only: a second resume traps.
+final class ResumeOnce<Value: Sendable>: Sendable {
+    private let continuation: OSAllocatedUnfairLock<CheckedContinuation<Value, any Error>?>
+
+    init(_ continuation: CheckedContinuation<Value, any Error>) {
+        self.continuation = OSAllocatedUnfairLock(initialState: continuation)
+    }
+
+    func resume(with result: Result<Value, any Error>) {
+        let pending = continuation.withLock { pending in
+            defer { pending = nil }
+            return pending
+        }
+        pending?.resume(with: result)
     }
 }
