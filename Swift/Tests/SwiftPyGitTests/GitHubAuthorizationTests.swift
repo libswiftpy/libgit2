@@ -149,3 +149,12 @@ struct GitHubAuthorizationTests {
         }
     }
 }
+
+@Test func aSecondResumeIsIgnored() async throws {
+    let value: Int = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, any Error>) in
+        let once = ResumeOnce<Int>(continuation)
+        once.resume(with: .success(1))
+        once.resume(with: .failure(GitHubSignInError.cancelled))
+    }
+    #expect(value == 1)
+}
