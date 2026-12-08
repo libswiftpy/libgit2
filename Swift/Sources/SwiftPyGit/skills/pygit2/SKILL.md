@@ -1,8 +1,6 @@
 ---
 name: git
 description: "Git in the project: status, diff, commit, branches, pull, push."
-metadata:
-  reads: status diff log show branches remotes tags
 ---
 
 # git

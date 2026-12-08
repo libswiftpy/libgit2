@@ -110,7 +110,7 @@ struct GitSkillTests {
 
     @Test func registeringPygit2RecordsTheSkill() throws {
         let text = try String(contentsOf: skill.appending(path: "SKILL.md"), encoding: .utf8)
-        #expect(text.hasPrefix("---\nname: git\ndescription: \"Git in the project: status, diff, commit, branches, pull, push.\"\nmetadata:\n  reads: status diff log show branches remotes tags\n---\n"))
+        #expect(text.hasPrefix("---\nname: git\ndescription: \"Git in the project: status, diff, commit, branches, pull, push.\"\n---\n"))
         #expect(FileManager.default.fileExists(atPath: skill.appending(path: "recipes.md").path))
     }
 
