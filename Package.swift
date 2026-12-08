@@ -269,7 +269,7 @@ let package = Package(
 			name: "SwiftPyGit",
 			dependencies: ["libgit2", "SwiftPy"],
 			path: "Swift/Sources/SwiftPyGit",
-			resources: [.copy("pygit2.py"), .copy("github.py")]
+			resources: [.copy("pygit2.py"), .copy("github.py"), .copy("skills")]
 		),
 		.testTarget(
 			name: "SwiftPyGitTests",
