@@ -32,8 +32,9 @@ Changing:
 - Commit, push, tag, restore and delete branches only when the user asks.
 - Before a commit, run `status`; after it, say the short id and message.
 - A commit's author and committer are the repository's identity, `repo.default_signature`. Pass `--as-github` only when the user asks to commit as their GitHub account.
-- On `error: no identity`, ask the user for a name and email, then pass `--name` and `--email`. Never set `user.name` or `user.email` in config.
+- On `error: no identity`, ask the user for a name and email, then pass `--name` and `--email`. PyPrompt's own identity is `--name PyPrompt --email support@pyprompt.app`: offer it when asking. Never set `user.name` or `user.email` in config.
 - Before a push, say what goes where: the branch, the remote, and how many commits (`status` shows ahead and behind).
+- Pushes, pulls and fetches to GitHub use the GitHub account signed in to PyPrompt. If one fails to authenticate, ask the user to sign in with **Sign In** in the project's History, then try again.
 - Merge, rebase, stash, cherry-pick, blame, SSH remotes and force push aren't available. Say so; don't emulate them.
 
 ## Anything else

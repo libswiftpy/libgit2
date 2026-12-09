@@ -114,6 +114,12 @@ struct GitSkillTests {
         #expect(FileManager.default.fileExists(atPath: skill.appending(path: "recipes.md").path))
     }
 
+    @Test func namesPyPromptsIdentityAndTheGitHubSignIn() throws {
+        let text = try String(contentsOf: skill.appending(path: "SKILL.md"), encoding: .utf8)
+        #expect(text.contains("PyPrompt's own identity is `--name PyPrompt --email support@pyprompt.app`"))
+        #expect(text.contains("use the GitHub account signed in to PyPrompt"))
+    }
+
     @Test func readsAndCommitsChanges() async {
         let failed = await failure(of: """
         assert ok("status") == "On main, not on a remote yet\\nnothing to commit, working tree clean"
