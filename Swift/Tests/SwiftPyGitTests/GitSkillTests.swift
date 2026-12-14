@@ -246,12 +246,58 @@ struct GitSkillTests {
 
         for command in ("merge", "rebase", "stash", "cherry-pick", "blame"):
             message = error(command, "feature")
-            assert message.startswith(f"error: {command} isn't available here (nor "), message
+            assert message.startswith(f"error: git.py doesn't {command} (nor "), message
             assert message.endswith(". pull fast-forwards only."), message
         assert error("checkout", "main").startswith("error: checkout isn't available here")
         assert error("push", "--force").startswith("error: git.py: unrecognized arguments: --force")
         assert error("frobnicate").startswith("error: git.py: argument command: invalid choice: 'frobnicate'")
         assert error("status", cwd=root).startswith("error: not a git repository: ")
+        """)
+        #expect(failed == nil)
+    }
+
+    /// The recipes' force push: replaces an amended commit, and refuses once someone else pushed.
+    @Test func theForcePushExampleChecksTheRemoteFirst() async {
+        let example = skill.appending(path: "examples/force_push.py").path
+        let failed = await failure(of: """
+        def force(cwd=None):
+            out = io.StringIO()
+            folder = os.getcwd()
+            os.chdir(cwd or work)
+            code = 0
+            try:
+                with contextlib.redirect_stdout(out):
+                    runpy.run_path(\(repr(example)), run_name="__main__")
+            except SystemExit as exit:
+                code, message = 1, str(exit)
+                return message, code
+            finally:
+                os.chdir(folder)
+            return out.getvalue().strip(), code
+
+        ok("remote", "add", "origin", remote_url)
+        ok("push", "-u")
+        first = str(repo.head.target)[:7]
+        write("shapes.py", "print('square')\\n")
+        ok("add", "shapes.py")
+        tree = repo.index.write_tree()
+        head = repo[repo.head.target]
+        amended = repo.create_commit(None, head.author, head.committer, "First, amended", tree, [])
+        repo.references.create("refs/heads/main", amended, force=True)
+        error("push")
+        text, code = force()
+        assert code == 0 and text == f"Force-pushed main to origin: {first} → {str(amended)[:7]}", text
+        assert pygit2.Repository(remote_url[len("file://"):]).references["refs/heads/main"].target == amended
+
+        ok("clone", remote_url, "copy", cwd=root)
+        copy_dir = os.path.join(root, "copy")
+        identify(pygit2.Repository(copy_dir))
+        write("copy.txt", "from the copy\\n", copy_dir)
+        ok("add", "copy.txt", cwd=copy_dir)
+        ok("commit", "-m", "From the copy", cwd=copy_dir)
+        ok("push", cwd=copy_dir)
+        text, code = force()
+        assert code == 1 and text == "origin/main moved since the last fetch: look at its log before forcing.", text
         """)
         #expect(failed == nil)
     }

@@ -816,7 +816,7 @@ def main(arguments: list[str]) -> None:
             arguments = arguments[2:]
         if arguments[:1] and arguments[0] in UNSUPPORTED:
             others = ", ".join(name for name in UNSUPPORTED if name != arguments[0])
-            raise Failure(f"{arguments[0]} isn't available here (nor {others}). pull fast-forwards only.")
+            raise Failure(f"git.py doesn't {arguments[0]} (nor {others}): if the user asks, do it with pygit2 in run, as recipes.md shows. pull fast-forwards only.")
         if arguments[:1] == ["checkout"]:
             raise Failure("checkout isn't available here: switch <branch> changes branches, restore <path> puts a file back")
         options = parser().parse_args(arguments)

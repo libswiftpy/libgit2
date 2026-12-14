@@ -35,7 +35,7 @@ Changing:
 - On `error: no identity`, ask the user for a name and email, then pass `--name` and `--email`. PyPrompt's own identity is `--name PyPrompt --email support@pyprompt.app`: offer it when asking. Never set `user.name` or `user.email` in config.
 - Before a push, say what goes where: the branch, the remote, and how many commits (`status` shows ahead and behind).
 - Pushes, pulls and fetches to GitHub use the GitHub account signed in to PyPrompt. If one fails to authenticate, ask the user to sign in with **Sign In** in the project's History, then try again.
-- Merge, rebase, stash, cherry-pick, blame, SSH remotes and force push aren't available. Say so; don't emulate them.
+- `git.py` doesn't merge, rebase, stash, cherry-pick, blame or force-push. When the user asks for one, do it with pygit2 in `run`, which they allow: [recipes.md](recipes.md) shows how. SSH remotes aren't available; use HTTPS.
 
 ## Anything else
 

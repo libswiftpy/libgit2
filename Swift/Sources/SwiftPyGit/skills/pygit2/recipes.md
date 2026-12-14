@@ -80,3 +80,7 @@ if remote.url.startswith("https://github.com/"):
     callbacks = pygit2.RemoteCallbacks(credentials=github.credentials())
 remote.push([f"refs/heads/{repo.head.shorthand}"], callbacks=callbacks)
 ```
+
+## Force push
+
+Only when the user asks. First show what it replaces, the remote commits the branch doesn't have (`count(tracking.target, repo.head.target)` above, and their messages from a walk), and wait for a yes. [examples/force_push.py](examples/force_push.py) refuses if the remote branch moved since the last fetch, then pushes a `+` refspec: run it with `run` from the repository's folder.
