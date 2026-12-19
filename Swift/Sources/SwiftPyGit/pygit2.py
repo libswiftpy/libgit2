@@ -27,7 +27,7 @@ from typing import Any
 import _pygit2
 
 __version__ = "1.21.0-swiftpy"
-LIBGIT2_VERSION = "1.9.2"
+LIBGIT2_VERSION = "1.9.8"
 
 __all__ = [
     "GitError", "InvalidSpecError", "AlreadyExistsError", "Passthrough",
