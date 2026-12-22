@@ -142,11 +142,6 @@ class WorkflowRun:
         self.jobs: list[WorkflowJob] = []
         self.refresh()
 
-    @property
-    def is_waiting_for_approval(self) -> bool:
-        """Whether an environment's reviewer must approve it at `url`."""
-        return self.status == "waiting"
-
     def refresh(self) -> None:
         """Reads the run's status, jobs and steps from GitHub again."""
         run = json.loads(_github.workflow_run(self.repository, self.id))
@@ -180,7 +175,7 @@ class WorkflowRun:
             last = state
             if self.status == "completed":
                 return self.conclusion or ""
-            delay = self._interval * (3 if self.is_waiting_for_approval else 1)
+            delay = self._interval * (3 if self.status == "waiting" else 1)
             if deadline is not None and time.monotonic() + delay > deadline:
                 raise TimeoutError(f"workflow run {self.id} is still {self.status}: {self.url}")
             time.sleep(delay)

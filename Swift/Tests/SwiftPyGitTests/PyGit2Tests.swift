@@ -294,7 +294,7 @@ struct PyGit2Tests {
         github.WorkflowRun._interval = 0
         try:
             run = github.run_workflow("testflight.yml", ref="main", repository="pyprompt/solarsystem", upload=True, build=3)
-            waiting = run.is_waiting_for_approval
+            waiting = run.status
             seen = []
             conclusion = run.wait(on_update=lambda r: seen.append((r.status, [s.status for j in r.jobs for s in j.steps])))
         finally:
@@ -302,6 +302,6 @@ struct PyGit2Tests {
             github.WorkflowRun._interval = 5.0
         _result = (origin, calls, waiting, seen, conclusion, run.url)
         """)
-        #expect(result == "(('pyprompt/solarsystem', 'feature'), [('pyprompt/solarsystem', 'testflight.yml', 'main', {'upload': 'true', 'build': '3'})], True, [('waiting', []), ('in_progress', ['in_progress']), ('completed', ['completed'])], 'success', 'https://github.com/run/7')")
+        #expect(result == "(('pyprompt/solarsystem', 'feature'), [('pyprompt/solarsystem', 'testflight.yml', 'main', {'upload': 'true', 'build': '3'})], 'waiting', [('waiting', []), ('in_progress', ['in_progress']), ('completed', ['completed'])], 'success', 'https://github.com/run/7')")
     }
 }
