@@ -214,7 +214,7 @@ def run_workflow(workflow: str, *, ref: str | None = None, repository: str | Non
     ```python
     import github
 
-    run = github.run_workflow("release.yml", upload=True)
+    run = github.run_workflow("deploy.yml", environment="staging")
     print(run.wait(on_update=print))
     ```
 
@@ -225,7 +225,8 @@ def run_workflow(workflow: str, *, ref: str | None = None, repository: str | Non
     ref: The branch or tag to run it on. Defaults to the current branch.
     repository: owner/name on GitHub. Defaults to the `origin` of the
         repository of the working directory.
-    inputs: The workflow's inputs; booleans are sent as "true" or "false".
+    inputs: The inputs its `workflow_dispatch` trigger declares, as keyword
+        arguments; booleans are sent as "true" or "false".
     """
     if repository is None or ref is None:
         origin, branch = _origin()
