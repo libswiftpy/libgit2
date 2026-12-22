@@ -11,6 +11,9 @@ import Testing
 final class MockGitHub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var replies: [String: (status: Int, body: String)] = [:]
     nonisolated(unsafe) static var forms: [String: [String: String]] = [:]
+    /// JSON bodies and queries, by path.
+    nonisolated(unsafe) static var bodies: [String: Data] = [:]
+    nonisolated(unsafe) static var queries: [String: String] = [:]
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host == "github.com" || request.url?.host == "api.github.com"
@@ -26,7 +29,10 @@ final class MockGitHub: URLProtocol, @unchecked Sendable {
            let body = bodyData(),
            let components = URLComponents(string: "?" + String(decoding: body, as: UTF8.self)) {
             Self.forms[path] = Dictionary((components.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        } else if request.value(forHTTPHeaderField: "Content-Type") == "application/json" {
+            Self.bodies[path] = bodyData()
         }
+        Self.queries[path] = request.url?.query
         let (status, text) = Self.replies[path] ?? (404, "")
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -66,6 +72,8 @@ struct GitHubAuthorizationTests {
     init() {
         MockGitHub.replies = [:]
         MockGitHub.forms = [:]
+        MockGitHub.bodies = [:]
+        MockGitHub.queries = [:]
     }
 
     @Test func authorizeURLCarriesStateAndChallenge() throws {
@@ -146,6 +154,69 @@ struct GitHubAuthorizationTests {
         MockGitHub.replies["/user/repos"] = (422, #"{"message":"Repository creation failed.","errors":[{"message":"name already exists on this account"}]}"#)
         await #expect(throws: GitHubSignInError.repository("name already exists on this account")) {
             try await GitHubAuthorization.createRepository(name: "demo", isPrivate: true, token: "gho_token", session: MockGitHub.session)
+        }
+    }
+}
+
+// In the same suite: MockGitHub's replies are shared.
+extension GitHubAuthorizationTests {
+    private var workflow: String { "/repos/pyprompt/solarsystem/actions/workflows/testflight.yml" }
+
+    private func dispatch() async throws -> Int {
+        try await GitHubAuthorization.dispatchWorkflow(
+            repository: "pyprompt/solarsystem", workflow: "testflight.yml", ref: "testflight-poc",
+            inputs: ["upload": "true"], token: "gho_token", session: MockGitHub.session
+        )
+    }
+
+    @Test func dispatchSendsRefInputsAndAsksForTheRun() async throws {
+        MockGitHub.replies[workflow + "/dispatches"] = (200, #"{"workflow_run_id":42,"run_url":"https://api.github.com/repos/pyprompt/solarsystem/actions/runs/42","html_url":"https://github.com/pyprompt/solarsystem/actions/runs/42"}"#)
+        #expect(try await dispatch() == 42)
+        let body = try #require(MockGitHub.bodies[workflow + "/dispatches"])
+        let sent = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(sent["ref"] as? String == "testflight-poc")
+        #expect(sent["inputs"] as? [String: String] == ["upload": "true"])
+        #expect(sent["return_run_details"] as? Bool == true)
+    }
+
+    @Test func aDispatchWithoutDetailsFindsTheNewRun() async throws {
+        MockGitHub.replies[workflow + "/dispatches"] = (204, "")
+        MockGitHub.replies[workflow + "/runs"] = (200, #"{"total_count":1,"workflow_runs":[{"id":43,"status":"queued"}]}"#)
+        #expect(try await dispatch() == 43)
+        let query = try #require(MockGitHub.queries[workflow + "/runs"])
+        #expect(query.contains("event=workflow_dispatch") && query.contains("branch=testflight-poc") && query.contains("created=%3E%3D"))
+    }
+
+    @Test func errorsSayWhatWentWrong() async throws {
+        MockGitHub.replies[workflow + "/dispatches"] = (401, #"{"message":"Bad credentials"}"#)
+        await #expect(throws: GitHubSignInError.notSignedIn) { try await dispatch() }
+
+        for status in [403, 404] {
+            MockGitHub.replies[workflow + "/dispatches"] = (status, #"{"message":"Not Found"}"#)
+            let error = await #expect(throws: GitHubSignInError.self) { try await dispatch() }
+            #expect(error?.errorDescription?.contains("testflight.yml in pyprompt/solarsystem") == true)
+        }
+
+        MockGitHub.replies[workflow + "/dispatches"] = (422, #"{"message":"Workflow does not have 'workflow_dispatch' trigger"}"#)
+        await #expect(throws: GitHubSignInError.repository("Workflow does not have 'workflow_dispatch' trigger")) { try await dispatch() }
+
+        await #expect(throws: GitHubSignInError.self) {
+            try await GitHubAuthorization.workflowRun(repository: "solarsystem", id: 1, token: "gho_token", session: MockGitHub.session)
+        }
+    }
+
+    @Test func readsRunsAndJobsAndCancels() async throws {
+        let runs = "/repos/pyprompt/solarsystem/actions/runs/42"
+        MockGitHub.replies[runs] = (200, #"{"id":42,"status":"waiting","conclusion":null}"#)
+        MockGitHub.replies[runs + "/jobs"] = (200, #"{"total_count":0,"jobs":[]}"#)
+        MockGitHub.replies[runs + "/cancel"] = (202, "{}")
+        #expect(try await GitHubAuthorization.workflowRun(repository: "pyprompt/solarsystem", id: 42, token: "t", session: MockGitHub.session).contains(#""status":"waiting""#))
+        #expect(try await GitHubAuthorization.workflowJobs(repository: "pyprompt/solarsystem", id: 42, token: "t", session: MockGitHub.session).contains(#""jobs":[]"#))
+        try await GitHubAuthorization.cancelWorkflowRun(repository: "pyprompt/solarsystem", id: 42, token: "t", session: MockGitHub.session)
+
+        MockGitHub.replies[runs + "/cancel"] = (409, #"{"message":"Cannot cancel a workflow run that is completed."}"#)
+        await #expect(throws: GitHubSignInError.repository("Cannot cancel a workflow run that is completed.")) {
+            try await GitHubAuthorization.cancelWorkflowRun(repository: "pyprompt/solarsystem", id: 42, token: "t", session: MockGitHub.session)
         }
     }
 }

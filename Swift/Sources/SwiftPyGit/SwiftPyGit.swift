@@ -95,6 +95,30 @@ public enum SwiftPyGit {
                     try await GitHubAccount.shared.organizations()
                 }
             }
+            module.def(
+                "dispatch_workflow(repository: str, workflow: str, ref: str, inputs: str) -> int",
+                docstring: "Starts a workflow on ref with inputs, a JSON object of strings; returns its run's id."
+            ) { argc, argv in
+                PyBind.blocking(argc, argv) { (repository: String, workflow: String, ref: String, inputs: String) in
+                    let inputs = try JSONDecoder().decode([String: String].self, from: Data(inputs.utf8))
+                    return try await GitHubAccount.shared.dispatchWorkflow(repository: repository, workflow: workflow, ref: ref, inputs: inputs)
+                }
+            }
+            module.def("workflow_run(repository: str, id: int) -> str", docstring: "A workflow run, as GitHub's JSON.") { argc, argv in
+                PyBind.blocking(argc, argv) { (repository: String, id: Int) in
+                    try await GitHubAccount.shared.workflowRun(repository: repository, id: id)
+                }
+            }
+            module.def("workflow_jobs(repository: str, id: int) -> str", docstring: "A workflow run's jobs, as GitHub's JSON.") { argc, argv in
+                PyBind.blocking(argc, argv) { (repository: String, id: Int) in
+                    try await GitHubAccount.shared.workflowJobs(repository: repository, id: id)
+                }
+            }
+            module.def("cancel_workflow_run(repository: str, id: int) -> None", docstring: "Cancels a workflow run.") { argc, argv in
+                PyBind.blocking(argc, argv) { (repository: String, id: Int) in
+                    try await GitHubAccount.shared.cancelWorkflowRun(repository: repository, id: id)
+                }
+            }
             module.def("sign_out() -> None", docstring: "Signs out of GitHub, deleting the GITHUB_TOKEN secret.") { argc, argv in
                 PyBind.function(argc, argv) { () throws(PythonError) in
                     try GitHubAccount.shared.signOut()

@@ -265,4 +265,43 @@ struct PyGit2Tests {
         """)
         #expect(result == "(['First', 'Second'], 'Grace', 1, 1)")
     }
+    @Test func workflowRunsDefaultToOriginAndWaitForCompletion() async {
+        let result = await run(twoCommits + "\n" + """
+        import github, json
+        repo.checkout(repo.branches.local.create("feature", repo[first]))
+        repo.remotes.create("origin", "https://github.com/pyprompt/solarsystem.git")
+        here = os.getcwd()
+        os.chdir(repo.workdir)
+        try:
+            origin = github._origin()
+        finally:
+            os.chdir(here)
+        step = lambda status, conclusion=None: {"number": 1, "name": "Build", "status": status, "conclusion": conclusion}
+        job = lambda status, conclusion=None: {"name": "testflight", "status": status, "conclusion": conclusion, "steps": [step(status, conclusion)]}
+        states = [("waiting", None, []), ("waiting", None, []), ("in_progress", None, [job("in_progress")]), ("completed", "success", [job("completed", "success")])]
+        calls = []
+        class FakeGitHub:
+            def dispatch_workflow(self, repository, workflow, ref, inputs):
+                calls.append((repository, workflow, ref, json.loads(inputs)))
+                return 7
+            def workflow_run(self, repository, id):
+                status, conclusion, _ = states[0]
+                return json.dumps({"id": id, "html_url": "https://github.com/run/7", "status": status, "conclusion": conclusion})
+            def workflow_jobs(self, repository, id):
+                return json.dumps({"jobs": states.pop(0)[2]})
+        real = github._github
+        github._github = FakeGitHub()
+        github.WorkflowRun._interval = 0
+        try:
+            run = github.run_workflow("testflight.yml", ref="main", repository="pyprompt/solarsystem", upload=True, build=3)
+            waiting = run.is_waiting_for_approval
+            seen = []
+            conclusion = run.wait(on_update=lambda r: seen.append((r.status, [s.status for j in r.jobs for s in j.steps])))
+        finally:
+            github._github = real
+            github.WorkflowRun._interval = 5.0
+        _result = (origin, calls, waiting, seen, conclusion, run.url)
+        """)
+        #expect(result == "(('pyprompt/solarsystem', 'feature'), [('pyprompt/solarsystem', 'testflight.yml', 'main', {'upload': 'true', 'build': '3'})], True, [('waiting', []), ('in_progress', ['in_progress']), ('completed', ['completed'])], 'success', 'https://github.com/run/7')")
+    }
 }

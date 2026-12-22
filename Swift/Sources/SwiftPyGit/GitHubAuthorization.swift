@@ -176,6 +176,107 @@ extension GitHubAuthorization {
     }
 }
 
+// GitHub Actions: https://docs.github.com/en/rest/actions/workflows
+extension GitHubAuthorization {
+    private struct DispatchReply: Decodable {
+        let workflowRunID: Int
+        enum CodingKeys: String, CodingKey { case workflowRunID = "workflow_run_id" }
+    }
+
+    private struct RunList: Decodable {
+        let workflowRuns: [Run]
+        struct Run: Decodable { let id: Int }
+        enum CodingKeys: String, CodingKey { case workflowRuns = "workflow_runs" }
+    }
+
+    /// Starts `workflow`, a file name such as `release.yml` or an id, on `ref`; returns its run's id.
+    static func dispatchWorkflow(
+        repository: String, workflow: String, ref: String, inputs: [String: String],
+        token: String, session: URLSession
+    ) async throws -> Int {
+        let workflowPath = "actions/workflows/\(workflow.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? workflow)"
+        let started = Date()
+        let body = try JSONSerialization.data(withJSONObject: ["ref": ref, "inputs": inputs, "return_run_details": true] as [String: Any])
+        let (data, status) = try await actionsRequest(repository, workflowPath + "/dispatches", method: "POST", body: body, token: token, session: session)
+        if status == 200 {
+            return try JSONDecoder().decode(DispatchReply.self, from: data).workflowRunID
+        }
+        guard status == 204 else {
+            throw actionsError(status: status, data: data, missing: "the workflow \(workflow) in \(repository) (it must be on the default branch)")
+        }
+        // GitHub answered without the run: find the newest dispatched run since, allowing for clock skew.
+        let since = ISO8601DateFormatter().string(from: started.addingTimeInterval(-10))
+        let query = "event=workflow_dispatch&branch=\(ref.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+"))) ?? ref)&created=%3E%3D\(since)&per_page=1"
+        for attempt in 0..<5 {
+            if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
+            let (data, status) = try await actionsRequest(repository, workflowPath + "/runs?" + query, token: token, session: session)
+            guard status == 200 else { throw actionsError(status: status, data: data, missing: "the workflow \(workflow) in \(repository)") }
+            if let run = try JSONDecoder().decode(RunList.self, from: data).workflowRuns.first { return run.id }
+        }
+        throw GitHubSignInError.repository("GitHub started \(workflow), but its run didn't show up; see the repository's Actions tab.")
+    }
+
+    /// The run's JSON, as GitHub gives it.
+    static func workflowRun(repository: String, id: Int, token: String, session: URLSession) async throws -> String {
+        let (data, status) = try await actionsRequest(repository, "actions/runs/\(id)", token: token, session: session)
+        guard status == 200 else { throw actionsError(status: status, data: data, missing: "the run \(id) in \(repository)") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The run's jobs, with their steps, as GitHub's JSON.
+    static func workflowJobs(repository: String, id: Int, token: String, session: URLSession) async throws -> String {
+        let (data, status) = try await actionsRequest(repository, "actions/runs/\(id)/jobs?per_page=100", token: token, session: session)
+        guard status == 200 else { throw actionsError(status: status, data: data, missing: "the run \(id) in \(repository)") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func cancelWorkflowRun(repository: String, id: Int, token: String, session: URLSession) async throws {
+        let (data, status) = try await actionsRequest(repository, "actions/runs/\(id)/cancel", method: "POST", token: token, session: session)
+        // 409: it already finished.
+        guard status == 202 else { throw actionsError(status: status, data: data, missing: "the run \(id) in \(repository)") }
+    }
+
+    /// path: Under `repos/<repository>/`, with its query.
+    private static func actionsRequest(
+        _ repository: String, _ path: String, method: String = "GET", body: Data? = nil,
+        token: String, session: URLSession
+    ) async throws -> (Data, Int) {
+        let parts = repository.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty,
+              let owner = parts[0].addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let name = parts[1].addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://api.github.com/repos/\(owner)/\(name)/\(path)") else {
+            throw GitHubSignInError.repository("'\(repository)' isn't a GitHub repository; name it as owner/name.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let (data, response) = try await session.data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// missing: What a 403 or 404 couldn't reach.
+    private static func actionsError(status: Int, data: Data, missing: String) -> GitHubSignInError {
+        let message = (try? JSONDecoder().decode(APIError.self, from: data))?.message
+        switch status {
+        case 401:
+            return .notSignedIn
+        case 403, 404:
+            // GitHub says only "Not Found" when the account can't see it, or an organization hasn't approved PyPrompt.
+            return .repository("GitHub found no \(missing), or your account can't run it. In an organization, its owner may need to approve PyPrompt.")
+        case 422, 409:
+            return .repository(message ?? "GitHub refused the request (\(status)).")
+        default:
+            return .repository(message.map { "GitHub answered \(status): \($0)" } ?? "GitHub answered \(status).")
+        }
+    }
+}
+
 extension Data {
     var base64URLEncoded: String {
         base64EncodedString()

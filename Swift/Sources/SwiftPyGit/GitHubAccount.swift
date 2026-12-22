@@ -103,6 +103,27 @@ public final class GitHubAccount {
         return try await GitHubAuthorization.organizations(token: token, session: session)
     }
 
+    func dispatchWorkflow(repository: String, workflow: String, ref: String, inputs: [String: String]) async throws -> Int {
+        try await GitHubAuthorization.dispatchWorkflow(repository: repository, workflow: workflow, ref: ref, inputs: inputs, token: token(), session: session)
+    }
+
+    func workflowRun(repository: String, id: Int) async throws -> String {
+        try await GitHubAuthorization.workflowRun(repository: repository, id: id, token: token(), session: session)
+    }
+
+    func workflowJobs(repository: String, id: Int) async throws -> String {
+        try await GitHubAuthorization.workflowJobs(repository: repository, id: id, token: token(), session: session)
+    }
+
+    func cancelWorkflowRun(repository: String, id: Int) async throws {
+        try await GitHubAuthorization.cancelWorkflowRun(repository: repository, id: id, token: token(), session: session)
+    }
+
+    private func token() throws -> String {
+        guard let token = Secret(name: Self.tokenName).value else { throw GitHubSignInError.notSignedIn }
+        return token
+    }
+
     public func signOut() throws(PythonError) {
         try Keychain.delete(Self.tokenName)
         for key in [Self.loginKey, Self.idKey, Self.nameKey] {
