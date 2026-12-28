@@ -186,7 +186,9 @@ def count(repo: pygit2.Repository, tip, hidden) -> int:
 
 def is_pushed(repo: pygit2.Repository, oid: pygit2.Oid) -> bool:
     """Whether a remote's branch had the commit at the last fetch or push."""
-    tips = [repo.branches.remote[name].resolve().target for name in repo.branches.remote]
+    # Without a remote's HEAD: it names another branch, which can be gone.
+    names = [name for name in repo.branches.remote if not name.endswith("/HEAD")]
+    tips = [repo.branches.remote[name].target for name in names]
     return any(count(repo, oid, tip) == 0 for tip in tips)
 
 
@@ -579,8 +581,10 @@ def commit(options: argparse.Namespace) -> None:
             if flags & flag:
                 changes.append(f"{letter} {shown(repo, path)}")
     if replaced is not None:
-        same_author = (author.name, author.email) == (replaced.author.name, replaced.author.email)
-        if not changes and same_author and message == replaced.message.strip():
+        same = (author.name, author.email) == (replaced.author.name, replaced.author.email)
+        if options.author_name or options.as_github:
+            same = same and (committer.name, committer.email) == (replaced.committer.name, replaced.committer.email)
+        if not changes and same and message.strip() == replaced.message.strip():
             raise Failure("nothing to amend: pass -m, or --name and --email, or stage files with add")
     elif not changes:
         raise Failure("nothing to commit: stage files with add, or pass -a")

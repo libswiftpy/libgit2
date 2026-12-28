@@ -203,10 +203,12 @@ struct GitSkillTests {
         assert (last().author.time, last().author.offset) == (first.author.time, first.author.offset)
         assert repo.head.name == "refs/heads/main"
 
-        # The author alone, of a second commit written an hour ago.
+        # The author alone, of a second commit written an hour ago, with git's newline at the end.
         ada = pygit2.Signature("Ada", "ada@example.com", first.author.time - 3600, 60)
-        repo.create_commit("HEAD", ada, ada, "Second\\n\\nWith a body.", first.tree.id, [last().id])
+        repo.create_commit("HEAD", ada, ada, "Second\\n\\nWith a body.\\n", first.tree.id, [last().id])
         second = last()
+        assert error("commit", "--amend").startswith("error: nothing to amend: ")
+        assert repo.head.target == second.id
         ok("commit", "--amend", "--name", "Bob", "--email", "bob@example.com")
         assert last().message == second.message and last().tree.id == second.tree.id
         assert last().parent_ids == second.parent_ids
@@ -218,6 +220,10 @@ struct GitSkillTests {
         assert "Bob <bob@example.com>: A later.txt" in ok("commit", "--amend")
         assert last().author.name == "Bob" and last().committer.name == "Ada"
         assert "later.txt" in last().tree and "shapes.py" in last().tree
+        # The committer alone, too.
+        ok("commit", "--amend", "--name", "Bob", "--email", "bob@example.com")
+        assert last().committer.name == "Bob"
+        assert error("commit", "--amend", "--name", "Bob", "--email", "bob@example.com").startswith("error: nothing to amend: ")
         assert ok("status").endswith("nothing to commit, working tree clean")
         assert ok("log").count("\\n") == 1
 
@@ -236,6 +242,9 @@ struct GitSkillTests {
         ok("remote", "add", "origin", remote_url)
         ok("push", "-u")
         pushed = repo.head.target
+        # As after the remote renamed its main branch, and a fetch with prune.
+        with open(os.path.join(repo.path, "refs", "remotes", "origin", "HEAD"), "w") as file:
+            file.write("ref: refs/remotes/origin/gone\\n")
         assert "on the remote" in ok("commit", "--amend", "-m", "Changed")
         assert "on the remote" not in ok("commit", "--amend", "-m", "Changed again")
         error("push")
