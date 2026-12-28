@@ -184,6 +184,12 @@ def count(repo: pygit2.Repository, tip, hidden) -> int:
     return sum(1 for _ in walker)
 
 
+def is_pushed(repo: pygit2.Repository, oid: pygit2.Oid) -> bool:
+    """Whether a remote's branch had the commit at the last fetch or push."""
+    tips = [repo.branches.remote[name].resolve().target for name in repo.branches.remote]
+    return any(count(repo, oid, tip) == 0 for tip in tips)
+
+
 def where(repo: pygit2.Repository) -> str:
     if repo.head_is_detached:
         return f"HEAD detached at {short(repo.head.target)}"
@@ -543,10 +549,22 @@ def restore(options: argparse.Namespace) -> None:
 
 def commit(options: argparse.Namespace) -> None:
     repo = open_repo()
-    message = options.message.strip()
+    replaced = head_commit(repo) if options.amend else None
+    if options.amend and replaced is None:
+        raise Failure("no commits yet: nothing to amend")
+    message = (options.message or "").strip()
+    if replaced is not None and options.message is None:
+        message = replaced.message
     if not message:
         raise Failure("a commit needs a message")
-    author = identity(repo, options)
+    author = committer = identity(repo, options)
+    if replaced is not None:
+        old = replaced.author
+        # When it was written stays; who wrote it too, unless a new identity is given.
+        if options.author_name or options.as_github:
+            author = pygit2.Signature(author.name, author.email, old.time, old.offset)
+        else:
+            author = old
     index = repo.index
     if options.all:
         for path, flags in repo.status(untracked_files="no").items():
@@ -560,16 +578,32 @@ def commit(options: argparse.Namespace) -> None:
         for flag, letter in STAGED:
             if flags & flag:
                 changes.append(f"{letter} {shown(repo, path)}")
-    if not changes:
+    if replaced is not None:
+        same_author = (author.name, author.email) == (replaced.author.name, replaced.author.email)
+        if not changes and same_author and message == replaced.message.strip():
+            raise Failure("nothing to amend: pass -m, or --name and --email, or stage files with add")
+    elif not changes:
         raise Failure("nothing to commit: stage files with add, or pass -a")
     tree = index.write_tree()
-    parents = [] if repo.head_is_unborn else [repo.head.target]
     branch = branch_name(repo) if not repo.head_is_detached else "detached HEAD"
-    oid = repo.create_commit("HEAD", author, author, message, tree, parents)
+    if replaced is None:
+        parents = [] if repo.head_is_unborn else [repo.head.target]
+        oid = repo.create_commit("HEAD", author, committer, message, tree, parents)
+    else:
+        # Not onto "HEAD": that takes only a commit whose first parent is the current one.
+        oid = repo.create_commit(None, author, committer, message, tree, replaced.parent_ids)
+        if repo.head_is_detached:
+            repo.set_head(oid)
+        else:
+            repo.head.set_target(oid)
     if len(changes) > 20:
         changes = changes[:20] + [f"and {len(changes) - 20} more"]
     print(f"[{branch} {short(oid)}] {message.splitlines()[0]}")
-    print(f"{author.name} <{author.email}>: {', '.join(changes)}")
+    print(f"{author.name} <{author.email}>: {', '.join(changes) or 'the same files'}")
+    if replaced is not None:
+        print(f"Replaced {replaced.short_id}")
+        if is_pushed(repo, replaced.id):
+            print("The replaced commit is on the remote: push will be refused there")
 
 
 def branch(options: argparse.Namespace) -> None:
@@ -770,8 +804,9 @@ def parser() -> Parser:
     sub = command("restore", restore, "puts files back as HEAD has them; with --staged, only unstages them")
     sub.add_argument("--staged", action="store_true")
     sub.add_argument("paths", nargs="+")
-    sub = command("commit", commit, "commits what's staged")
-    sub.add_argument("-m", "--message", required=True)
+    sub = command("commit", commit, "commits what's staged, or changes the last commit with --amend")
+    sub.add_argument("-m", "--message")
+    sub.add_argument("--amend", action="store_true", help="replaces the last commit, adding what's staged; keeps what isn't given")
     sub.add_argument("-a", "--all", action="store_true", help="stages changed and deleted tracked files first")
     sub.add_argument("--as-github", action="store_true", help="as the signed-in GitHub account")
     with_identity(sub)

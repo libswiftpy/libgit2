@@ -184,6 +184,70 @@ struct GitSkillTests {
         #expect(failed == nil)
     }
 
+    @Test func amendsTheLastCommitAndKeepsWhatIsntGiven() async {
+        let failed = await failure(of: """
+        def last():
+            return repo[repo.head.target]
+
+        first = last()
+        assert error("commit") == "error: a commit needs a message"
+        assert error("commit", "--amend").startswith("error: nothing to amend: ")
+        assert error("commit", "--amend", "-m", " ") == "error: a commit needs a message"
+        assert repo.head.target == first.id
+
+        # The message alone: also of the first commit, which has no parent.
+        write("later.txt", "not staged")
+        text = ok("commit", "--amend", "-m", "Shapes")
+        assert text == f"[main {last().short_id}] Shapes\\nAda <ada@example.com>: the same files\\nReplaced {first.short_id}", text
+        assert last().message == "Shapes" and last().tree.id == first.tree.id and last().parent_ids == []
+        assert (last().author.time, last().author.offset) == (first.author.time, first.author.offset)
+        assert repo.head.name == "refs/heads/main"
+
+        # The author alone, of a second commit written an hour ago.
+        ada = pygit2.Signature("Ada", "ada@example.com", first.author.time - 3600, 60)
+        repo.create_commit("HEAD", ada, ada, "Second\\n\\nWith a body.", first.tree.id, [last().id])
+        second = last()
+        ok("commit", "--amend", "--name", "Bob", "--email", "bob@example.com")
+        assert last().message == second.message and last().tree.id == second.tree.id
+        assert last().parent_ids == second.parent_ids
+        assert (last().author.name, last().author.time, last().author.offset) == ("Bob", ada.time, 60)
+        assert last().committer.name == "Bob" and last().committer.time >= first.author.time
+
+        # What's staged is added, and the author stays Bob.
+        ok("add", "later.txt")
+        assert "Bob <bob@example.com>: A later.txt" in ok("commit", "--amend")
+        assert last().author.name == "Bob" and last().committer.name == "Ada"
+        assert "later.txt" in last().tree and "shapes.py" in last().tree
+        assert ok("status").endswith("nothing to commit, working tree clean")
+        assert ok("log").count("\\n") == 1
+
+        # A detached HEAD moves, not the branch.
+        main = repo.head.target
+        repo.set_head(main)
+        ok("commit", "--amend", "-m", "Aside")
+        assert repo.head_is_detached and last().message == "Aside"
+        assert repo.branches.local["main"].target == main
+        """)
+        #expect(failed == nil)
+    }
+
+    @Test func amendingAPushedCommitSaysSo() async {
+        let failed = await failure(of: """
+        ok("remote", "add", "origin", remote_url)
+        ok("push", "-u")
+        pushed = repo.head.target
+        assert "on the remote" in ok("commit", "--amend", "-m", "Changed")
+        assert "on the remote" not in ok("commit", "--amend", "-m", "Changed again")
+        error("push")
+        assert pygit2.Repository(remote_url[len("file://"):]).references["refs/heads/main"].target == pushed
+
+        empty = pygit2.init_repository(os.path.join(root, "empty"), initial_head="main")
+        identify(empty)
+        assert error("commit", "--amend", "-m", "A", cwd=empty.workdir) == "error: no commits yet: nothing to amend"
+        """)
+        #expect(failed == nil)
+    }
+
     @Test(.enabled(if: hasNoGlobalIdentity)) func withoutAnIdentityItAsksForOne() async {
         let failed = await failure(of: """
         bare = pygit2.init_repository(os.path.join(root, "anonymous"), initial_head="main")
